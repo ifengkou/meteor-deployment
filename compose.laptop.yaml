@@ -1,0 +1,32 @@
+# Applied by local-stack.py when ICP_MEMORY_PROFILE=laptop.
+services:
+  mysql:
+    mem_limit: 768m
+    memswap_limit: 768m
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --max-allowed-packet=64M
+      - --innodb-buffer-pool-size=128M
+      - --temptable-max-ram=64M
+
+  ai-migrate:
+    mem_limit: 512m
+    memswap_limit: 512m
+
+  ai-runtime:
+    mem_limit: 2048m
+    memswap_limit: 2048m
+    environment:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+
+  metor:
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    environment:
+      JAVA_OPTS: "-Xms256m -Xmx1g -Duser.timezone=Asia/Shanghai -Djava.library.path=/usr/local/lib"
+
+  frontend:
+    mem_limit: 256m
+    memswap_limit: 256m

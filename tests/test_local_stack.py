@@ -193,6 +193,7 @@ class LocalStackTests(unittest.TestCase):
             self.assertIn(config["MYSQL_ROOT_PASSWORD"].encode(),
                           archive.extractfile("customer/deployment/config/customer.env").read())
             self.assertIn("customer/deployment/scripts/prepare-runtime.py", archive.getnames())
+            self.assertIn("customer/deployment/compose.laptop.yaml", archive.getnames())
             self.assertNotIn("customer/deployment/scripts/ai631-rules.py", archive.getnames())
             self.assertEqual(archive.getmember(f"customer/deployment/{mysql_init}").mode, 0o755)
         self.assertEqual((target / "deployment" / mysql_init).stat().st_mode & 0o777, 0o755)
@@ -224,6 +225,7 @@ class LocalStackTests(unittest.TestCase):
         self.assertEqual(manifest["compose"]["version"], "v2.33.0")
         self.assertEqual((target / manifest["compose"]["path"]).read_bytes(), compose_fixture.read_bytes())
         self.assertIn("deployment/bin/docker-compose-v2", (target / "SHA256SUMS").read_text())
+        self.assertIn("deployment/compose.laptop.yaml", (target / "SHA256SUMS").read_text())
         self.assertTrue((target / "deployment/bin/docker-compose-LICENSE").is_file())
         self.assertNotIn(config["MYSQL_ROOT_PASSWORD"], (target / "SHA256SUMS").read_text())
         portable_env = target / "runtime/config/docker.env"
@@ -580,6 +582,26 @@ class LocalStackTests(unittest.TestCase):
                 with self.assertRaises((ValueError, FileNotFoundError)):
                     stack.compose(self.env, "ps")
                 run.assert_not_called()
+
+    def test_compose_loads_laptop_overlay_only_when_selected(self):
+        with patch("builtins.print"):
+            stack.init(self.args)
+        overlay = str(stack.DEPLOYMENT / "compose.laptop.yaml")
+        original_env = self.env.read_text()
+        with patch.object(stack, "run") as run:
+            stack.compose(self.env, "config", "--quiet")
+            self.assertNotIn(overlay, run.call_args.args[0])
+
+            self.env.write_text(original_env + "ICP_MEMORY_PROFILE=laptop\n")
+            stack.compose(self.env, "run", "--rm", "--no-deps", "ai-migrate")
+            self.assertEqual(run.call_args.args[0][-6:],
+                             ["-f", overlay, "run", "--rm", "--no-deps", "ai-migrate"])
+
+            run.reset_mock()
+            self.env.write_text(original_env + "ICP_MEMORY_PROFILE=laptpo\n")
+            with self.assertRaisesRegex(ValueError, "ICP_MEMORY_PROFILE"):
+                stack.compose(self.env, "ps")
+            run.assert_not_called()
 
     def test_sql_import_uses_schema_account(self):
         with patch.object(stack, "compose", return_value=SimpleNamespace(stdout=b"")) as compose:

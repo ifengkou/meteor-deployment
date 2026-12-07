@@ -45,6 +45,20 @@ Metor UID/GID 为 21001，AI 为 21002，共同许可组为 21000。脚本检查
 
 前端默认绑定 `0.0.0.0:18180`，允许通过宿主机局域网 IP 访问；Metor 18080、AI 18092、MySQL 13306 仍仅绑定本机。需要变更端口时，启动前修改生成的私有 env，避免与已有服务冲突。航空业务 AI 在所有架构下默认开启；DAT 解密仅在 AMD64 默认开启。正式业务验收前完成模型服务与场景配置。
 
+### 笔记本内存配置
+
+在 16 GB Windows 笔记本上使用 WSL 2 部署时，在生成的 `runtime/config/docker.env` 加入 `ICP_MEMORY_PROFILE=laptop`，然后按第 5 步启动。可在 Windows 的 `%UserProfile%\.wslconfig` 中将 `[wsl2]` 的 `memory` 设为 `7GB`、`swap` 设为 `1GB`。这些设置由各 WSL 2 发行版共享，执行 `wsl --shutdown` 后重新进入 WSL 生效。
+
+| 服务 | 容器内存上限 | 服务配置 |
+| --- | ---: | --- |
+| Metor | 1536 MiB | JVM 初始堆 256 MiB，最大堆 1 GiB |
+| AI Runtime | 2048 MiB | `OMP_NUM_THREADS` 与 `MKL_NUM_THREADS` 均为 `1` |
+| MySQL | 768 MiB | InnoDB 缓冲池 128 MiB，`temptable_max_ram` 64 MiB |
+| Frontend | 256 MiB | |
+| `ai-migrate` | 512 MiB | 数据库迁移完成后退出 |
+
+常驻容器的内存上限合计 4.5 GiB。此配置禁用各容器的 swap。若知识库索引的内存峰值仍高，可将 `runtime/config/embedding/docker.json` 中相应模型的 `batchSize` 从 `16` 改为 `4`，再通过 `local-stack.py compose up -d --no-deps --force-recreate --wait ai-runtime` 应用。已有安装切换或撤销此配置时，暂停业务，修改原 `docker.env` 中的配置项，再按服务启动顺序重建容器并沿用现有数据库卷及运行目录。
+
 ## 4. 初始化安装授权资料
 
 确认本安装 Metor／AI 及其他初始化任务均未运行，确认真实稳定的 /etc/machine-id 可用，再执行：
@@ -75,7 +89,7 @@ curl --fail http://127.0.0.1:18080/actuator/health/readiness
 curl --fail http://127.0.0.1:18092/internal/health/ready
 ```
 
-逐条确认成功后再继续。ai-migrate 是一次性 Alembic 数据库迁移任务，不准备目录、授权或模型；Metor 启动执行 Flyway。MySQL 使用命名卷，数据库为 metor_service 和 metor_ai；修改 env 不会给已有 MySQL 用户改密，也不会重放初始化 SQL。
+逐条确认成功后再继续。`ai-migrate` 在启动 AI Runtime 前执行一次 `alembic upgrade head`，将 `metor_ai` 的表结构升级到当前镜像要求的版本。迁移成功后任务退出，`--rm` 随后移除任务容器。Metor 在自身启动时用 Flyway 迁移 `metor_service`。MySQL 使用命名卷，修改 env 不会给已有 MySQL 用户改密，也不会重放初始化 SQL。
 
 ## 6. 访问与开通
 
