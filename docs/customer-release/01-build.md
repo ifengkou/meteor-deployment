@@ -2,6 +2,10 @@
 
 执行方为我方制作人员。命令从包含四仓的 `icp_diag/` 根目录执行。制作方需 Docker／Buildx、Bash 和 Python 3.9+。每次制作使用唯一新版本号，示例中的 tag 按本次 `build.env` 替换。
 
+**完整 AMD64 release 包统一按本文第 1 → 2.2 → 4 节制作。** 这条流程同时适用于原生 AMD64 制作机和支持 AMD64 构建、运行的 Apple Silicon Docker Desktop。第 2.2 节构建镜像，第 4 节将镜像、模型、配置及部署文件导出为完整包。
+
+`amd64-build.md` 是可选的专用 Buildx 隔离构建附录。只有明确选择专用 builder 直接生成镜像 tar 时才使用它，生成归档后仍回到本文第 4 节完成组包。
+
 ## 范围与配置
 
 本文的产物目标为 `linux/amd64`。按本次需要交付的文件选择流程。
@@ -68,7 +72,7 @@ icp_diag/
 ```bash
 LICENSE_PRODUCT_CONFIG=license-build/customer-product.json \
   python3 deployment/scripts/local-stack.py \
-  --env-file runtime/release/release-20261028-1-amd64/build.env build
+  --env-file runtime/release/release-20261209-1-amd64/build.env build
 ```
 
 路径必须在各自 license-build/ 内，不能是绝对路径或含 ..。脚本检查两份配置一致后，将该值作为 Docker --build-arg LICENSE_PRODUCT_CONFIG 传给 AI／Metor。**当前代码不会从 build.env 或 docker.env 读取 LICENSE_PRODUCT_CONFIG**；只在这些文件添加该键不能选择另一份配置，需使用上面的进程环境变量。切回默认输入前也要清除之前 export 的同名变量。
@@ -79,42 +83,44 @@ LICENSE_PRODUCT_CONFIG=license-build/customer-product.json \
 
 ### 2.1 AMD64 构建入口
 
-客户目标固定为 `linux/amd64`。普通 build 按 `build.env` 的 `METOR_PLATFORM` 构建，制作机需支持目标平台。Apple Silicon 上如需用专用 builder 隔离镜像，按[隔离 AMD64 构建](../amd64-build.md)直接生成归档。该脚本固定为 AMD64，参数按隔离构建说明配置。已有镜像的平台以 `docker image inspect` 为准。
+客户目标固定为 `linux/amd64`。默认执行下节普通 build，按 `build.env` 的 `METOR_PLATFORM` 构建。Apple Silicon Docker Desktop 需支持 AMD64 构建和运行，后续导出器还会在该平台 AI 镜像内执行离线探测。已有镜像的平台以 `docker image inspect` 为准。
+
+持续使用相同 Docker context 和 builder 可以复用已有缓存。Metor 使用 Gradle 缓存，Frontend 使用 pnpm 缓存，AI Runtime 使用 uv 缓存。首次构建、依赖变更或缓存被清理时会下载缺少的依赖。专用 builder 有独立缓存，切换构建方式可能增加首次下载量。
 
 本机 ARM64 制作和部署已移至 [local-release/](../local-release/README.md)。如果另有 ARM64 交付需求，应准备完整同架构四镜像并单独验收，不能替代本次 AMD64 客户发行。
 
 ### 2.2 普通 build：完整 AMD64 应用镜像
 
-保存为 `runtime/release/release-20261028-1-amd64/build.env`：
+保存为 `runtime/release/release-20261209-1-amd64/build.env`：
 
 ```dotenv
-MYSQL_IMAGE=icp-diag-mysql:8.4-amd64-20261028-1
-AI_RUNTIME_IMAGE=ai-runtime-service:release-20261028-1-amd64
-METOR_IMAGE=metor-service:release-20261028-1-amd64
-FRONTEND_IMAGE=metor-platform-frontend:release-20261028-1-amd64
+MYSQL_IMAGE=icp-diag-mysql:8.4-amd64-20261209-1
+AI_RUNTIME_IMAGE=ai-runtime-service:release-20261209-1-amd64
+METOR_IMAGE=metor-service:release-20261209-1-amd64
+FRONTEND_IMAGE=metor-platform-frontend:release-20261209-1-amd64
 METOR_PLATFORM=linux/amd64
 ```
 
 制作期可联网，在支持 AMD64 构建的制作环境执行：
 
 ```bash
-chmod 600 runtime/release/release-20261028-1-amd64/build.env
+chmod 600 runtime/release/release-20261209-1-amd64/build.env
 python3 deployment/scripts/local-stack.py \
-  --env-file runtime/release/release-20261028-1-amd64/build.env build
+  --env-file runtime/release/release-20261209-1-amd64/build.env build
 ```
 
 `build` 制作 AI、Metor、前端三个应用镜像，不负责制作 MySQL。新交付需要上述专用 MySQL tag 时，在独立制作环境补齐：
 
 ```bash
 docker build --platform linux/amd64 \
-  --tag icp-diag-mysql:8.4-amd64-20261028-1 - <<'DOCKERFILE'
+  --tag icp-diag-mysql:8.4-amd64-20261209-1 - <<'DOCKERFILE'
 FROM mysql:8.4
 DOCKERFILE
 ```
 
 该镜像仍使用 MySQL 8.4，独立 tag 用于标识本次归档。已有符合要求的 AMD64 基线时，也可在完整包的 `build.env` 中填入实际复用的 MySQL tag。
 
-Apple Silicon 制作 AMD64 时，使用[隔离构建说明](../amd64-build.md)生成四个归档，采用上面相同的 tag。该流程不会将 AMD64 基础镜像或归档加载到本机开发镜像库；完成后在独立组包环境继续第 4 节。
+三个应用镜像构建完成，且 MySQL 镜像就绪后，直接继续[第 4 节](#4-导出并核验完整客户包)。镜像已经位于当前 Docker context 的镜像库中。
 
 ### 2.3 AI 离线源码构建
 
@@ -123,7 +129,7 @@ Apple Silicon 制作 AMD64 时，使用[隔离构建说明](../amd64-build.md)�
 ```bash
 TARGET_PLATFORM=linux/amd64 deployment/scripts/prepare-wheelhouse.sh
 python3 deployment/scripts/local-stack.py \
-  --env-file runtime/release/release-20261028-1-amd64/build.env \
+  --env-file runtime/release/release-20261209-1-amd64/build.env \
   build --service ai --offline
 ```
 
@@ -133,18 +139,18 @@ python3 deployment/scripts/local-stack.py \
 
 ### 3.1 构建本次要发布的服务
 
-在 `build.env` 中填写本次要构建的镜像引用和 `METOR_PLATFORM=linux/amd64`。普通 `build` 只读取选中服务的镜像引用。例如同时发布 Frontend 和 Metor 时，准备 `runtime/release/release-20261116-1-amd64/build.env`：
+在 `build.env` 中填写本次要构建的镜像引用和 `METOR_PLATFORM=linux/amd64`。普通 `build` 只读取选中服务的镜像引用。例如同时发布 Frontend 和 Metor 时，准备 `runtime/release/release-20261209-1-amd64/build.env`：
 
 ```dotenv
 METOR_PLATFORM=linux/amd64
-METOR_IMAGE=metor-service:release-20261116-1-amd64
-FRONTEND_IMAGE=metor-platform-frontend:release-20261116-1-amd64
+METOR_IMAGE=metor-service:release-20261209-1-amd64
+FRONTEND_IMAGE=metor-platform-frontend:release-20261209-1-amd64
 ```
 
 构建这两个服务：
 
 ```bash
-BUILD_ENV=runtime/release/release-20261116-1-amd64/build.env
+BUILD_ENV=runtime/release/release-20261209-1-amd64/build.env
 chmod 600 "$BUILD_ENV"
 python3 deployment/scripts/local-stack.py \
   --env-file "$BUILD_ENV" build --service frontend --service metor
@@ -158,7 +164,7 @@ python3 deployment/scripts/local-stack.py \
 | --service metor | METOR_IMAGE | metor |
 | --service ai | AI_RUNTIME_IMAGE | ai-runtime、ai-migrate |
 
-MySQL 不在 --service 可选项中；需单独制作时使用第 2.2 节的方法。Apple Silicon 制作单个 AMD64 镜像时，AI／Metor／MySQL 用[隔离构建说明](../amd64-build.md)中的 M6_BUILD_COMPONENTS，前端用该文档的独立 Buildx 命令；它们不会因修改 build.env 自动改变输出 tag，需与制作配置逐项对齐。
+MySQL 需单独制作时使用第 2.2 节的方法。明确选择专用 builder 制作单个 AMD64 归档时，按[可选隔离构建附录](../amd64-build.md)选择组件并设置 tag。
 
 SDK、公开配置或两端契约变化时，制作全部受影响的服务，并按目标环境核对兼容性。
 
@@ -167,7 +173,7 @@ SDK、公开配置或两端契约变化时，制作全部受影响的服务，�
 下面以 Frontend 和 Metor 为例，其他发布范围替换为实际镜像引用。普通 `build` 完成后，在原 Docker context 中检查镜像，确认输出的每一行都是 `linux/amd64`。隔离 Buildx 已输出 tar 时，使用实际归档路径直接进行下方归档校验。
 
 ```bash
-RELEASE=release-20261116-1-amd64
+RELEASE=release-20261209-1-amd64
 OUT="dist/$RELEASE"
 METOR="metor-service:$RELEASE"
 FRONTEND="metor-platform-frontend:$RELEASE"
@@ -197,7 +203,7 @@ python3 deployment/scripts/inspect-docker-archive.py "$OUT/$FRONTEND_TAR"
 
 ## 4. 导出并核验完整客户包
 
-本节适用于明确需要交付四镜像、Embedding 和部署资产的版本。普通 `build` 结束后，在同一组包 context 直接检查镜像。隔离 Buildx 生成的 tar 按[隔离归档移交组包](../amd64-build.md#5-制作结果与移交组包)导入制作方的组包环境。
+本节交付四镜像、Embedding 和部署资产。完成第 2.2 节后，在同一 Docker context 执行本节。只有选择了隔离构建并拿到镜像 tar 的制作人员，才需要先按[隔离归档移交组包](../amd64-build.md#5-制作结果与移交组包)加载归档。
 
 准备工作区的 `sdk-download/docker-compose-linux-x86_64`（官方 v2.33.0）。导出器校验固定 SHA256，并随包复制为 `deployment/bin/docker-compose-v2`。
 
@@ -205,8 +211,8 @@ python3 deployment/scripts/inspect-docker-archive.py "$OUT/$FRONTEND_TAR"
 
 ```bash
 docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' \
-  icp-diag-mysql:8.4-amd64-20261028-1 ai-runtime-service:release-20261028-1-amd64 \
-  metor-service:release-20261028-1-amd64 metor-platform-frontend:release-20261028-1-amd64
+  icp-diag-mysql:8.4-amd64-20261209-1 ai-runtime-service:release-20261209-1-amd64 \
+  metor-service:release-20261209-1-amd64 metor-platform-frontend:release-20261209-1-amd64
 ```
 
 四个镜像都必须为 `linux/amd64`。将 `AI_RUNTIME_IMAGE` 对应的完整镜像 ID 添加到同一份私有 `build.env`。导出器用这个 ID 固定授权检查使用的 AI 镜像，并核对它与包内 AI 镜像一致。
@@ -219,15 +225,15 @@ LICENSE_TOOLS_IMAGE=sha256:<本次AI镜像的完整ID>
 
 ```bash
 python3 deployment/scripts/local-stack.py \
-  --env-file runtime/release/release-20261028-1-amd64/build.env \
-  export /absolute/dist/icp-diag-release-20261028-1-amd64.tar.gz \
+  --env-file runtime/release/release-20261209-1-amd64/build.env \
+  export /absolute/dist/icp-diag-release-20261209-1-amd64.tar.gz \
   --credentials-env runtime/config/docker.env
 cd /absolute/dist
-sha256sum -c icp-diag-release-20261028-1-amd64.tar.gz.sha256
+sha256sum -c icp-diag-release-20261209-1-amd64.tar.gz.sha256
 mkdir -p /absolute/inspection
-tar -xzf icp-diag-release-20261028-1-amd64.tar.gz -C /absolute/inspection
-sh /absolute/inspection/icp-diag-release-20261028-1-amd64/deployment/scripts/verify-bundle.sh \
-  /absolute/inspection/icp-diag-release-20261028-1-amd64
+tar -xzf icp-diag-release-20261209-1-amd64.tar.gz -C /absolute/inspection
+sh /absolute/inspection/icp-diag-release-20261209-1-amd64/deployment/scripts/verify-bundle.sh \
+  /absolute/inspection/icp-diag-release-20261209-1-amd64
 ```
 
 归档及 `.sha256` 必须不存在；归档权限 0600。仍支持目录输出（目录权限 0700），推荐交付单个 tar.gz 加其摘要。失败不留下可误认成功的压缩包。
@@ -239,7 +245,7 @@ export 核对实际 SDK 载荷、客户模式、API 清单、两镜像公开配�
 **还要把镜像内摘要与本次预期输入对照**：两镜像相互一致不代表选中了正式配置；旧演示镜像也可能彼此一致。切回源码根目录执行（参数为解压后的包目录）：
 
 ```bash
-python3 - /absolute/inspection/icp-diag-release-20261028-1-amd64 <<'PY'
+python3 - /absolute/inspection/icp-diag-release-20261209-1-amd64 <<'PY'
 import hashlib, json, subprocess, sys
 from pathlib import Path
 m = json.loads((Path(sys.argv[1]) / 'manifest.json').read_text())

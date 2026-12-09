@@ -4,6 +4,8 @@
 
 ## 按阶段执行
 
+完整 AMD64 release 包的制作入口为 [01-build.md](01-build.md)，依次执行第 1、2.2、4 节。Apple Silicon Docker Desktop 同样可执行这条流程。`amd64-build.md` 作为可选的专用 Buildx 隔离构建附录使用。
+
 | 顺序 | 文档 | 执行方 | 完成标志 |
 | --- | --- | --- | --- |
 | 0 | [发布检查清单](readiness.md) | 研发、实施、验收负责人 | 目标环境、发布输入和验收范围明确 |

@@ -1,6 +1,8 @@
-# Apple Silicon 隔离制作 Linux AMD64 归档
+# 可选附录：使用专用 Buildx 制作 AMD64 镜像归档
 
-本文只维护专用 Buildx builder、单组件归档、下载源和缓存细节。客户 AMD64 输入、普通构建、版本冻结及统一组包以[客户 build](customer-release/01-build.md)为准；本机 ARM64 制作另见[本机 build](local-release/01-build.md)。本文不维护安装／更新命令。
+**制作完整 release 包，从[客户构建主文档](customer-release/01-build.md)开始，按第 1 → 2.2 → 4 节执行。** 本附录用于明确选择专用 Buildx builder、直接输出镜像 tar 的制作环境。镜像归档完成后，回到主文档第 4 节组包。
+
+普通构建与本附录的专用 builder 各自维护缓存。沿用已有构建方式可以减少重复下载。本机 ARM64 制作另见[本机 build](local-release/01-build.md)。
 
 ## 适用范围与边界
 
@@ -11,6 +13,8 @@
 ## 1. 前置检查与专用 builder
 
 从四工程工作区根目录、在 Bash 会话中执行；任一步失败先停止。SDK 0.7.1 和正式公开配置先按[输入清单](customer-release/01-build.md#1-冻结源码及外部输入)准备。
+
+`m6-amd64-builder` 是脚本沿用的 builder 实例名称，负责保存专用构建缓存。发行版本由传入脚本的 release 参数及镜像 tag 指定。已有该实例时继续复用缓存。新制作环境可设置 `export M6_BUILDER_NAME=icp-amd64-builder` 使用更直观的名称，前端构建和 Gradle 缓存预热也要使用该实例。创建新名称会建立独立缓存，首次构建可能重新下载依赖。
 
 ```bash
 docker buildx version
@@ -75,20 +79,21 @@ AI 和 Metor 固定 CUSTOMER_REQUIRED 并检查正式输入。AI_RUNTIME_IMAGE�
 
 ## 3. 单独制作前端归档
 
-前端不是 M6_BUILD_COMPONENTS 的可选项，需要单独调用 Buildx。仅制作前端且专用 builder 尚不存在时，先创建它；若已由脚本创建则直接复用。自定义 builder 名称时同步替换以下 m6-amd64-builder：
+前端需要单独调用 Buildx。以下读取与归档脚本相同的 `M6_BUILDER_NAME`。仅制作前端且专用 builder 尚不存在时，先创建它；若已由脚本创建则直接复用。
 
 ```bash
-if ! docker buildx inspect m6-amd64-builder >/dev/null 2>&1; then
-  docker buildx create --name m6-amd64-builder --driver docker-container
+ICP_AMD64_BUILDER=${M6_BUILDER_NAME:-m6-amd64-builder}
+if ! docker buildx inspect "$ICP_AMD64_BUILDER" >/dev/null 2>&1; then
+  docker buildx create --name "$ICP_AMD64_BUILDER" --driver docker-container
 fi
-docker buildx inspect m6-amd64-builder --bootstrap
+docker buildx inspect "$ICP_AMD64_BUILDER" --bootstrap
 
 ICP_AMD64_VERSION=release-20261028-1-amd64
 ICP_AMD64_OUTPUT="$PWD/dist/m6-amd64-images-${ICP_AMD64_VERSION}"
 mkdir -p "$ICP_AMD64_OUTPUT"
 
 docker buildx build \
-  --builder m6-amd64-builder \
+  --builder "$ICP_AMD64_BUILDER" \
   --platform linux/amd64 \
   --progress=plain --provenance=false \
   --metadata-file "$ICP_AMD64_OUTPUT/frontend.build-metadata.json" \
