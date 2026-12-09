@@ -51,7 +51,8 @@ services:
     tmpfs:
       - /tmp
       - /var/cache/nginx
-      - /var/run
+      # Alpine links /var/run to /run. Mount the real parent before /run/metor-release.
+      - /run
       - /etc/nginx/conf.d
     security_opt: [no-new-privileges:true]
     healthcheck:

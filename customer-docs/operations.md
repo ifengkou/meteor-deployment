@@ -29,6 +29,8 @@ curl --fail http://127.0.0.1:18092/internal/health/ready
 
 「系统信息」显示未记录时，在宿主机检查 `curl -i http://127.0.0.1:18180/release-info.json`。版本信息文件由部署入口在后台 `compose up` 成功后生成。若文件不可访问，在原 env 设置 `RELEASE_INFO_DIR=/opt/icp-diag/runtime/config/release-info`，并清除运维终端中同名的环境变量。创建该公开版本信息专用目录并设为 `0755`，再用当前发行包的部署入口执行 `compose up -d --no-deps --force-recreate --wait frontend`，最后验证该 URL 返回三个组件的版本。
 
+1209 包中若宿主机已有 JSON，但容器内缺少整个 `/run/metor-release`，将该包 `deployment/compose.full-local.yaml` 中 `frontend.tmpfs` 的 `/var/run` 改为 `/run`，然后重建 Frontend。该镜像中的 `/var/run` 是指向 `/run` 的链接，使用实际父路径可让 Docker 先挂载父目录，再挂载版本信息目录。
+
 ## 一致性备份
 
 暂停新业务并等待任务结束，使用尚不存在的备份目录：
