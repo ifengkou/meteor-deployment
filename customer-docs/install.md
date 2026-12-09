@@ -47,7 +47,7 @@ Metor UID/GID 为 21001，AI 为 21002，共同许可组为 21000。脚本检查
 
 ### 笔记本内存配置
 
-在 16 GB Windows 笔记本上使用 WSL 2 部署时，在生成的 `runtime/config/docker.env` 加入 `ICP_MEMORY_PROFILE=laptop`，然后按第 5 步启动。可在 Windows 的 `%UserProfile%\.wslconfig` 中将 `[wsl2]` 的 `memory` 设为 `7GB`、`swap` 设为 `1GB`。这些设置由各 WSL 2 发行版共享，执行 `wsl --shutdown` 后重新进入 WSL 生效。
+在 16 GB Windows 笔记本上使用 WSL 2 部署时，执行 `prepare-runtime.py` 后，在生成的 `runtime/config/docker.env` 中加入 `ICP_MEMORY_PROFILE=laptop`。完成第 4 步授权初始化后，再按第 5 步启动。可在 Windows 的 `%UserProfile%\.wslconfig` 中将 `[wsl2]` 的 `memory` 设为 `7GB`、`swap` 设为 `1GB`。这些设置由各 WSL 2 发行版共享，执行 `wsl --shutdown` 后重新进入 WSL 生效。
 
 | 服务 | 容器内存上限 | 服务配置 |
 | --- | ---: | --- |
