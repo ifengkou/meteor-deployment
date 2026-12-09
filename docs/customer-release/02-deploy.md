@@ -113,21 +113,30 @@ Metor、AI 和 MySQL 保持本机维护端口，不为浏览器单独开放。�
 
 仅适用于已有完整 SDK 安装的 Linux 客户。保留数据库卷、业务文件、模型配置、密码、JWT 和整个 LICENSE_ROOT；原许可仍符合本次产品信任时无需重签。本机更新按[本机 deploy](../local-release/02-deploy.md)执行。
 
-收到单独的服务镜像 tar 时，直接按[第 7.4 节](#74-用镜像归档更新已有环境)执行。收到包含部署资产的完整发行包时，按第 7.1–7.3 节执行。
+本次更新涉及部署脚本或 Compose 文件时，使用完整发行包，按第 7.1–7.3 节切换部署入口。`laptop` 内存配置需要新版部署入口和同一包中的 `compose.laptop.yaml`。第 7.4 节适用于只更换服务镜像的更新。
 
 ### 7.1 新包单独解压，不覆盖原运行目录
 
-我方先按 [build](01-build.md)制作并验收新包。客户校验新 tar.gz 与 .sha256，在未占用的新版本目录解压，运行新包的 import-images.sh 导入镜像。保留旧包与旧镜像；**不运行 prepare-runtime.py**，不把新包的 customer.env 覆盖到原运行 env。
+我方先按 [build](01-build.md)制作并验收新包。客户保留旧包和旧镜像，校验并导入新包。已有安装继续使用原 `runtime`，直接进入备份步骤。
 
-以下在 Linux root 的同一 Bash 会话中执行。示例假定当前部署入口在安装根目录，新包放在独立发行目录。已使用独立发行目录部署时，将 `ICP_STACK` 改为当前运行版本对应的脚本路径。
+以下在 Linux root 的同一 Bash 会话中逐条执行。示例使用 `release-20261209-1-amd64`，将 `/absolute/transfer` 改为实际交付文件目录。`ICP_OLD_STACK` 指向本次升级前实际使用的脚本，`ICP_ENV` 指向原运行配置。任一步失败先处理错误，再继续。
 
 ```bash
-ICP_RELEASE=release-20261028-1-amd64
+ICP_RELEASE=release-20261209-1-amd64
 ICP_BUNDLE="/opt/icp-diag/releases/${ICP_RELEASE}"
-ICP_STACK=/opt/icp-diag/deployment/scripts/local-stack.py
+ICP_ARCHIVE="icp-diag-${ICP_RELEASE}.tar.gz"
+ICP_OLD_STACK=/opt/icp-diag/deployment/scripts/local-stack.py
 ICP_ENV=/opt/icp-diag/runtime/config/docker.env
-python3 "$ICP_STACK" --env-file "$ICP_ENV" compose config --quiet
-python3 "$ICP_STACK" --env-file "$ICP_ENV" compose ps
+
+cd /absolute/transfer
+sha256sum -c "${ICP_ARCHIVE}.sha256"
+mkdir -p /opt/icp-diag/releases
+mkdir "$ICP_BUNDLE"
+tar --no-same-owner -xzf "$ICP_ARCHIVE" --strip-components=1 -C "$ICP_BUNDLE"
+sh "$ICP_BUNDLE/deployment/scripts/import-images.sh" "$ICP_BUNDLE"
+
+python3 "$ICP_OLD_STACK" --env-file "$ICP_ENV" compose config --quiet
+python3 "$ICP_OLD_STACK" --env-file "$ICP_ENV" compose ps
 ```
 
 脚本自动使用所属发行包的固定 Compose 和 manifest 中的 AI 工具镜像。每个包的部署文件配套使用，并始终显式指定原 env。实际配置的 WORKSPACE_RUNTIME_DIR、LICENSE_ROOT、模型与清单路径须为原安装绝对路径。
@@ -138,7 +147,7 @@ python3 "$ICP_STACK" --env-file "$ICP_ENV" compose ps
 
 ```bash
 ICP_BACKUP="/opt/icp-diag/runtime/backups/before-${ICP_RELEASE}"
-python3 "$ICP_STACK" --env-file "$ICP_ENV" backup --keep-stopped \
+python3 "$ICP_OLD_STACK" --env-file "$ICP_ENV" backup --keep-stopped \
   "$ICP_BACKUP" &&
   (cd "$ICP_BACKUP" && sha256sum -c SHA256SUMS)
 ```
@@ -153,7 +162,9 @@ python3 "$ICP_STACK" --env-file "$ICP_ENV" backup --keep-stopped \
 ICP_STACK="$ICP_BUNDLE/deployment/scripts/local-stack.py"
 ```
 
-在**原完整 runtime/config/docker.env** 只修改相应 AI_RUNTIME_IMAGE／METOR_IMAGE／FRONTEND_IMAGE，值按新包 manifest.images 的 reference 填写。MYSQL_IMAGE 保持原版本，除非本次明确包含数据库升级。无需改 compose.ai.yaml、compose.metor.yaml、compose.full-local.yaml 的兜底 tag；不拿制作 build.env 覆盖运行配置。
+在**原完整 `runtime/config/docker.env`** 中，将 `AI_RUNTIME_IMAGE`、`METOR_IMAGE`、`FRONTEND_IMAGE` 更新为新包 `manifest.json` 中对应的 `images[].reference`。`MYSQL_IMAGE` 沿用原值，除非本次包含数据库升级。修改后的 env 继续由新版入口读取。
+
+需要启用笔记本内存限制时，在同一份 env 中加入 `ICP_MEMORY_PROFILE=laptop`。如需降低知识库索引峰值，可将 `AI_EMBEDDING_MODELS_CONFIG_HOST_PATH` 指向的现有清单中相应模型的 `batchSize` 从 `16` 调为 `4`。已有安装的配置变更在原运行目录完成，跳过 `prepare-runtime.py` 和 `license-init`。
 
 保留原密码、JWT、路径、端口和授权资料；不初始化、不删除 clock、不换身份。Shell 同名 *_IMAGE、METOR_PLATFORM、LICENSE_ROOT、LICENSE_TOOLS_IMAGE 变量可能覆盖直接 Compose／工具选择，文件配置方式下先清除这些残留 export。
 
@@ -173,7 +184,7 @@ python3 "$ICP_STACK" --env-file "$ICP_ENV" compose ps
 
 逐条成功再继续；核对实际容器镜像、健康、Metor／AI 各自 ACTIVE、原数据、真实检索与航空业务。restart 不加载新镜像、环境或挂载。验收后记录本次包摘要、镜像 ID、迁移版本与所用工具目录。
 
-在前端「系统信息」核对三个应用的版本和 Git 提交 ID 与新包 `manifest.json` 一致。版本信息刷新告警单独处理，服务启动结果以 Compose 和健康检查为准。
+在前端「系统信息」核对三个应用的版本和 Git 提交 ID 与新包 `manifest.json` 一致。启用 `laptop` 后，用 `docker stats --no-stream` 核对四个常驻容器的 `MEM USAGE / LIMIT`。后续每个运维会话都用本次的新 `ICP_STACK` 和原 `ICP_ENV`。
 
 只回退兼容的业务镜像时保留当前最新授权资料、新工具及 manifest，按依赖顺序重建；已发生不兼容数据库／索引／文件迁移时，按[备份恢复](../backup-restore.md)在同宿主全新隔离目标恢复并对账。不能以旧 clock、重新初始化或 down -v 代替回退。
 

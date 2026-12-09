@@ -45,7 +45,7 @@ def project_name(value):
 
 
 FILES = ["compose.ai.yaml", "compose.metor.yaml", "compose.full-local.yaml"]
-LAPTOP_COMPOSE = "compose.laptop.yaml"
+MEMORY_PROFILES = {"laptop": "compose.laptop.yaml", "mini": "compose.mini.yaml"}
 CUSTOMER_DOCUMENTS = ("README.md", "install.md", "license.md", "operations.md", "business-config.md")
 
 
@@ -75,8 +75,8 @@ def compose(env_file, *args, **kwargs):
     if config.get("METOR_DATABASE") != "metor_service":
         raise ValueError("local stack only accepts target database metor_service")
     memory_profile = config.get("ICP_MEMORY_PROFILE", "")
-    if memory_profile not in ("", "laptop"):
-        raise ValueError("ICP_MEMORY_PROFILE must be unset or laptop")
+    if memory_profile and memory_profile not in MEMORY_PROFILES:
+        raise ValueError("ICP_MEMORY_PROFILE must be unset, laptop or mini")
     command = ["docker", "compose"]
     manifest_path = DEPLOYMENT.parent / "manifest.json"
     if WORKSPACE is None and manifest_path.is_file():
@@ -90,8 +90,8 @@ def compose(env_file, *args, **kwargs):
     host_identity = Path(config.get("LICENSE_MACHINE_ID_PATH", "/etc/machine-id"))
     if host_identity.is_file():
         files.append("compose.license-host.yaml")
-    if memory_profile == "laptop":
-        files.append(LAPTOP_COMPOSE)
+    if memory_profile:
+        files.append(MEMORY_PROFILES[memory_profile])
     for name in files:
         command.extend(["-f", str(DEPLOYMENT / name)])
     return run(command + list(args), **kwargs)
@@ -613,7 +613,9 @@ def refresh_release_info(env_file):
     target = None
     try:
         config = read_env(env_file)
-        directory = Path(config.get("RELEASE_INFO_DIR") or RUNTIME_ROOT / "config/release-info")
+        # Match Compose's shell precedence and resolve relative bind sources from its first file.
+        configured_dir = os.environ.get("RELEASE_INFO_DIR", config.get("RELEASE_INFO_DIR"))
+        directory = DEPLOYMENT / configured_dir if configured_dir else RUNTIME_ROOT / "config/release-info"
         target = directory / "release-info.json"
         components = {}
         for service, name in RELEASE_SERVICES.items():
@@ -632,7 +634,13 @@ def refresh_release_info(env_file):
             release_version = versions.pop()
         data = {"releaseVersion": release_version, "components": components}
 
-        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            directory.mkdir(parents=True)
+        except FileExistsError:
+            pass
+        else:
+            # Nginx serves this public metadata as an unprivileged user.
+            directory.chmod(0o755)
         output = tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False)
         temporary = Path(output.name)
         try:
@@ -769,7 +777,7 @@ def export_directory(args):
     # customer license state, business data or backups.
     package_deployment = target / "deployment"
     package_deployment.mkdir()
-    for name in [*FILES, "compose.shared-runtime.yaml", "compose.license-host.yaml", LAPTOP_COMPOSE]:
+    for name in [*FILES, "compose.shared-runtime.yaml", "compose.license-host.yaml", *MEMORY_PROFILES.values()]:
         shutil.copy2(DEPLOYMENT / name, package_deployment / name)
     (package_deployment / "README.md").write_text(
         "# ICP Diag 客户部署包\n\n请从[客户使用指南](docs/README.md)开始，按顺序完成安装、授权和业务配置。\n"

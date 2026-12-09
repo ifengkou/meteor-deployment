@@ -194,6 +194,7 @@ class LocalStackTests(unittest.TestCase):
                           archive.extractfile("customer/deployment/config/customer.env").read())
             self.assertIn("customer/deployment/scripts/prepare-runtime.py", archive.getnames())
             self.assertIn("customer/deployment/compose.laptop.yaml", archive.getnames())
+            self.assertIn("customer/deployment/compose.mini.yaml", archive.getnames())
             self.assertNotIn("customer/deployment/scripts/ai631-rules.py", archive.getnames())
             self.assertEqual(archive.getmember(f"customer/deployment/{mysql_init}").mode, 0o755)
         self.assertEqual((target / "deployment" / mysql_init).stat().st_mode & 0o777, 0o755)
@@ -226,6 +227,7 @@ class LocalStackTests(unittest.TestCase):
         self.assertEqual((target / manifest["compose"]["path"]).read_bytes(), compose_fixture.read_bytes())
         self.assertIn("deployment/bin/docker-compose-v2", (target / "SHA256SUMS").read_text())
         self.assertIn("deployment/compose.laptop.yaml", (target / "SHA256SUMS").read_text())
+        self.assertIn("deployment/compose.mini.yaml", (target / "SHA256SUMS").read_text())
         self.assertTrue((target / "deployment/bin/docker-compose-LICENSE").is_file())
         self.assertNotIn(config["MYSQL_ROOT_PASSWORD"], (target / "SHA256SUMS").read_text())
         portable_env = target / "runtime/config/docker.env"
@@ -417,12 +419,20 @@ class LocalStackTests(unittest.TestCase):
             return SimpleNamespace(stdout=json.dumps([records[service]]))
 
         directory = self.root / "release-info"
-        with patch.object(stack, "read_env", return_value={"RELEASE_INFO_DIR": str(directory)}), \
-             patch.object(stack, "compose", side_effect=lambda env, *args, **kwargs:
-                          SimpleNamespace(stdout=f"container:{args[-1]}")), \
-             patch.object(stack, "run", side_effect=inspect):
-            stack.refresh_release_info(self.env)
+        old_umask = os.umask(0o077)
+        try:
+            with patch.object(stack, "DEPLOYMENT", self.root), \
+                 patch.dict(os.environ, {"RELEASE_INFO_DIR": "release-info"}), \
+                 patch.object(stack, "read_env", return_value={"RELEASE_INFO_DIR": "other-directory"}), \
+                 patch.object(stack, "compose", side_effect=lambda env, *args, **kwargs:
+                              SimpleNamespace(stdout=f"container:{args[-1]}")), \
+                 patch.object(stack, "run", side_effect=inspect):
+                stack.refresh_release_info(self.env)
+        finally:
+            os.umask(old_umask)
 
+        self.assertEqual(directory.stat().st_mode & 0o777, 0o755)
+        self.assertFalse((self.root / "other-directory").exists())
         info = json.loads((directory / "release-info.json").read_text())
         self.assertIsNone(info["releaseVersion"])
         self.assertEqual(info["components"]["metor-service"], {
@@ -583,7 +593,7 @@ class LocalStackTests(unittest.TestCase):
                     stack.compose(self.env, "ps")
                 run.assert_not_called()
 
-    def test_compose_loads_laptop_overlay_only_when_selected(self):
+    def test_compose_loads_only_the_selected_memory_profile(self):
         with patch("builtins.print"):
             stack.init(self.args)
         overlay = str(stack.DEPLOYMENT / "compose.laptop.yaml")
@@ -596,6 +606,13 @@ class LocalStackTests(unittest.TestCase):
             stack.compose(self.env, "run", "--rm", "--no-deps", "ai-migrate")
             self.assertEqual(run.call_args.args[0][-6:],
                              ["-f", overlay, "run", "--rm", "--no-deps", "ai-migrate"])
+
+            self.env.write_text(original_env + "ICP_MEMORY_PROFILE=mini\n")
+            stack.compose(self.env, "up", "-d", "--wait")
+            self.assertEqual(run.call_args.args[0][-5:], [
+                "-f", str(stack.DEPLOYMENT / "compose.mini.yaml"), "up", "-d", "--wait"
+            ])
+            self.assertNotIn(overlay, run.call_args.args[0])
 
             run.reset_mock()
             self.env.write_text(original_env + "ICP_MEMORY_PROFILE=laptpo\n")

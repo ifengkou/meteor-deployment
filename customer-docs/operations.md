@@ -27,6 +27,8 @@ curl --fail http://127.0.0.1:18092/internal/health/ready
 
 端口使用实际 env 配置。日志和备份按私有资料保管，不公开完整 Compose 展开配置。应用数据、日志和工作文件位于 runtime，MySQL 使用命名卷；同一 Chroma 只由一个 AI 实例写入。
 
+「系统信息」显示未记录时，在宿主机检查 `curl -i http://127.0.0.1:18180/release-info.json`。版本信息文件由部署入口在后台 `compose up` 成功后生成。若文件不可访问，在原 env 设置 `RELEASE_INFO_DIR=/opt/icp-diag/runtime/config/release-info`，并清除运维终端中同名的环境变量。创建该公开版本信息专用目录并设为 `0755`，再用当前发行包的部署入口执行 `compose up -d --no-deps --force-recreate --wait frontend`，最后验证该 URL 返回三个组件的版本。
+
 ## 一致性备份
 
 暂停新业务并等待任务结束，使用尚不存在的备份目录：
@@ -97,6 +99,8 @@ ICP_STACK="$ICP_BUNDLE/deployment/scripts/local-stack.py"
 MYSQL_IMAGE 保持原版本，数据库升级另行安排。保留密码、JWT、端口、模型、业务路径和整个授权目录；不修改 Compose YAML 的兜底 tag，不用制作 build.env 覆盖运行配置。按文件配置操作时，确保 Shell 没有覆盖这些字段的同名 export 变量。
 
 目标版本要求迁移配置时，按该版本的升级说明完成迁移，再重建受影响的服务。
+
+升级到支持笔记本内存配置的发行包后，可在原 `ICP_ENV` 中加入 `ICP_MEMORY_PROFILE=laptop`。新版部署入口会从自己的发行目录加载 `compose.laptop.yaml`。如需调整 Embedding 批量大小，编辑原 env 中 `AI_EMBEDDING_MODELS_CONFIG_HOST_PATH` 指向的清单。配置值与内存上限见[笔记本内存配置](install.md#笔记本内存配置)。
 
 ### 4. 迁移并重建
 
