@@ -2,6 +2,11 @@
 
 每次发行按以下清单检查，并将版本、摘要和验收结果保存到独立发行记录。
 
+### ICP 1A+ 交付记录
+
+- [候选验收与冻结交接单](../../../ai-runtime-service/docs/acceptance/phase-one-plus.md)记录四仓版本、镜像摘要、依赖风险接受、人工核对和回退结果。以交接单的签署状态为准。
+- [5A 隔离回归与回退](../structured-fault-judgment-evaluation.md)使用合成工单。候选开发镜像仅供回归，客户发行前仍须逐项核对本清单的 AMD64 制品、授权和现场条件。
+
 ## 1. 目标环境
 
 - [ ] 确认客户 CPU 为 Linux x86_64／AMD64，四个镜像均为 linux/amd64。
