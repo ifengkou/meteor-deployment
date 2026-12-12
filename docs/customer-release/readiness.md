@@ -4,6 +4,8 @@
 
 ### ICP 1A+ 交付记录
 
+2026-12-12，项目负责人批准冻结 ICP 1A+ 源码。四仓统一使用附注标签 `icp-1a-plus-20261212`，标签说明记录四个完整提交 SHA。可在任一仓库执行 `git tag -l --format="%(contents)" icp-1a-plus-20261212` 核对版本组合。客户发行构建应从各仓同名标签的干净检出开始，以下通用发行检查仍按每次交付独立执行。
+
 - [候选验收与冻结交接单](../../../ai-runtime-service/docs/acceptance/phase-one-plus.md)记录四仓版本、镜像摘要、依赖风险接受、人工核对和回退结果。以交接单的签署状态为准。
 - [5A 隔离回归与回退](../structured-fault-judgment-evaluation.md)使用合成工单。候选开发镜像仅供回归，客户发行前仍须逐项核对本清单的 AMD64 制品、授权和现场条件。
 
